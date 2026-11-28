@@ -1,6 +1,7 @@
 package com.glasslauncher.app
 
 import android.app.AlertDialog
+import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -11,7 +12,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Environment
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private var insetBottom = 0
     private var imeBottom = 0
     private var lastKey = ""
+    private var wallpaperLoaded = false
 
     private val dockRect = RectF()
     private val expandedRect = RectF()
@@ -91,6 +96,15 @@ class MainActivity : ComponentActivity() {
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) setWallpaperFromUri(uri)
+    }
+
+    private val wallpaperReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!hasCustomWallpaper()) {
+                wallpaperLoaded = false
+                loadSystemWallpaper()
+            }
+        }
     }
 
     private val pkgReceiver = object : BroadcastReceiver() {
@@ -139,8 +153,82 @@ class MainActivity : ComponentActivity() {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(this, pkgReceiver, f, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(
+            this, wallpaperReceiver, IntentFilter(Intent.ACTION_WALLPAPER_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED
+        )
 
         loadApps()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!hasCustomWallpaper() && !wallpaperLoaded) loadSystemWallpaper()
+    }
+
+    private fun hasCustomWallpaper() = File(filesDir, "wallpaper.jpg").exists()
+
+    /** Usa o papel de parede REAL do celular (precisa do acesso a todos os arquivos no Android 13+). */
+    @Suppress("MissingPermission")
+    private fun loadSystemWallpaper() {
+        io.execute {
+            var bmp: Bitmap? = null
+            var denied = false
+            try {
+                val d = WallpaperManager.getInstance(this).drawable
+                if (d != null) bmp = drawableToBitmap(d)
+            } catch (e: SecurityException) {
+                denied = true
+            } catch (e: Exception) {
+            }
+            runOnUiThread {
+                if (hasCustomWallpaper()) return@runOnUiThread
+                if (bmp != null) {
+                    glass.setWallpaper(bmp)
+                    wallpaperLoaded = true
+                } else if (denied) {
+                    askAllFilesAccess()
+                }
+            }
+        }
+    }
+
+    private fun drawableToBitmap(d: Drawable): Bitmap {
+        if (d is BitmapDrawable) {
+            val b = d.bitmap
+            if (b != null) {
+                return if (b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
+            }
+        }
+        val dm = resources.displayMetrics
+        var w = if (d.intrinsicWidth > 0) d.intrinsicWidth else dm.widthPixels
+        var h = if (d.intrinsicHeight > 0) d.intrinsicHeight else dm.heightPixels
+        val cap = 2600f / max(w, h)
+        if (cap < 1f) { w = (w * cap).toInt(); h = (h * cap).toInt() }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        d.setBounds(0, 0, w, h)
+        d.draw(c)
+        return out
+    }
+
+    private fun askAllFilesAccess() {
+        if (prefs.getBoolean("asked_files", false)) return
+        prefs.edit().putBoolean("asked_files", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Papel de parede do celular")
+            .setMessage("Para usar o mesmo papel de parede do celular, permita \"Acesso a todos os arquivos\" para o Glass Launcher.")
+            .setPositiveButton("Permitir") { _, _ ->
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+                    )
+                } catch (e: Exception) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+            }
+            .setNegativeButton("Agora nao", null)
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -157,6 +245,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         try { unregisterReceiver(pkgReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(wallpaperReceiver) } catch (_: Exception) {}
     }
 
     // ------------------------------------------------------------------
@@ -589,12 +678,14 @@ class MainActivity : ComponentActivity() {
 
     private fun homeMenu() {
         AlertDialog.Builder(this)
-            .setItems(arrayOf("Trocar papel de parede", "Papel de parede padrao", "Configuracoes")) { _, which ->
+            .setItems(arrayOf("Trocar papel de parede", "Usar papel de parede do celular", "Configuracoes")) { _, which ->
                 when (which) {
                     0 -> pickImage.launch(arrayOf("image/*"))
                     1 -> {
                         File(filesDir, "wallpaper.jpg").delete()
-                        glass.setWallpaper(null)
+                        prefs.edit().putBoolean("asked_files", false).apply()
+                        wallpaperLoaded = false
+                        loadSystemWallpaper()
                     }
                     2 -> startActivity(Intent(Settings.ACTION_SETTINGS))
                 }
