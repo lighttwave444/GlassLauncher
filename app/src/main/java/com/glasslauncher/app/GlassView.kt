@@ -30,14 +30,13 @@ import kotlin.math.min
 class GlassView(context: Context) : View(context) {
 
     // ---- AJUSTES DO VIDRO (mexa aqui para mudar o visual) ----
-    private val bevel = context.dp(22f)      // largura da faixa de refracao nas bordas
-    private val strength = context.dp(18f)   // quanto a borda "entorta" o fundo
-    private val goo = context.dp(34f)        // quao liquida e a fusao entre as formas
+    private val bevel = context.dp(20f)      // largura da faixa de refracao nas bordas
+    private val strength = context.dp(22f)   // quanto a borda "entorta" o fundo
+    private val goo = context.dp(7f)         // fusao entre as formas (pequena: os dois vidros ficam separados)
     // -----------------------------------------------------------
 
     private var source: Bitmap? = null
     private var sharp: Bitmap? = null
-    private var blur: Bitmap? = null
     private var agsl: AgslGlass? = null
 
     private val shapeA = RectF()
@@ -46,7 +45,7 @@ class GlassView(context: Context) : View(context) {
     private var radB = 0f
 
     private val bgPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val fbFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x30FFFFFF }
+    private val fbFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x14FFFFFF }
     private val fbStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = context.dp(1.2f)
@@ -76,13 +75,11 @@ class GlassView(context: Context) : View(context) {
         if (width <= 0 || height <= 0) return
         val src = source ?: defaultWallpaper(width, height)
         val s = centerCrop(src, width, height)
-        val b = blurred(s)
         sharp = s
-        blur = b
         agsl = null
         if (Build.VERSION.SDK_INT >= 33) {
             agsl = try {
-                AgslGlass(s, b)
+                AgslGlass(s)
             } catch (t: Throwable) {
                 Log.e("GlassView", "AGSL falhou, usando fallback", t)
                 null
@@ -115,7 +112,6 @@ class GlassView(context: Context) : View(context) {
         fbPath.addRoundRect(shapeB, radB, radB, Path.Direction.CW)
         canvas.save()
         canvas.clipPath(fbPath)
-        blur?.let { canvas.drawBitmap(it, 0f, 0f, bgPaint) }
         canvas.drawPath(fbPath, fbFill)
         canvas.restore()
         canvas.drawRoundRect(shapeA, radA, radA, fbStroke)
@@ -134,17 +130,6 @@ class GlassView(context: Context) : View(context) {
         m.postTranslate((w - src.width * scale) / 2f, (h - src.height * scale) / 2f)
         Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
         return out
-    }
-
-    /** Desfoque barato: reduz aos poucos e amplia com filtro bilinear. */
-    private fun blurred(src: Bitmap): Bitmap {
-        val tw = max(1, src.width / 14)
-        var cur = src
-        while (cur.width / 2 >= tw) {
-            cur = Bitmap.createScaledBitmap(cur, cur.width / 2, cur.height / 2, true)
-        }
-        val mid = Bitmap.createScaledBitmap(cur, max(1, cur.width * 2), max(1, cur.height * 2), true)
-        return Bitmap.createScaledBitmap(mid, src.width, src.height, true)
     }
 
     /** Papel de parede padrao: gradiente + manchas de cor + estrelinhas. */
@@ -186,16 +171,13 @@ class GlassView(context: Context) : View(context) {
     // ------------------------------------------------------------------
 
     @RequiresApi(33)
-    private class AgslGlass(sharp: Bitmap, blur: Bitmap) {
+    private class AgslGlass(sharp: Bitmap) {
         private val shader = RuntimeShader(SRC)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         init {
             shader.setInputShader(
                 "sharp", BitmapShader(sharp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            )
-            shader.setInputShader(
-                "blurred", BitmapShader(blur, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             )
             paint.shader = shader
         }
@@ -216,7 +198,6 @@ class GlassView(context: Context) : View(context) {
         companion object {
             const val SRC = """
 uniform shader sharp;
-uniform shader blurred;
 uniform float4 rectA;
 uniform float4 rectB;
 uniform float2 radii;
@@ -239,46 +220,45 @@ float sdScene(float2 p) {
 half4 main(float2 p) {
     float d = sdScene(p);
 
-    // sombra suave fora do vidro
+    // sombra bem suave fora do vidro
     if (d > 0.5) {
-        float s = 1.0 - clamp(d / 30.0, 0.0, 1.0);
-        return half4(0.0, 0.0, 0.0, half(0.20 * s * s));
+        float s = 1.0 - clamp(d / 22.0, 0.0, 1.0);
+        return half4(0.0, 0.0, 0.0, half(0.16 * s * s));
     }
     float cover = clamp(0.5 - d, 0.0, 1.0);
     float depth = max(-d, 0.0);
 
-    // Miolo do vidro (longe da borda): so desfoque + veu branco neutro. Barato.
+    // Miolo: vidro limpo, so a imagem de fundo (com um veu quase invisivel)
     if (depth > bevel) {
-        float3 c = blurred.eval(p).rgb;
-        float l = dot(c, float3(0.299, 0.587, 0.114));
-        c = mix(float3(l), c, 1.10);
-        c = c * 0.88 + float3(0.09);
+        float3 c = sharp.eval(p).rgb + float3(0.025);
         return half4(half3(c * cover), half(cover));
     }
 
-    // Borda: normal por diferenca para frente (3 avaliacoes em vez de 5)
+    // Borda: normal por diferenca para frente
     float e = 1.5;
     float2 g = float2(sdScene(p + float2(e, 0.0)) - d, sdScene(p + float2(0.0, e)) - d);
     float2 n = g / max(length(g), 0.0001);
 
     float t = 1.0 - clamp(depth / bevel, 0.0, 1.0);
-    float lens = t * t;
+    float lens = t * t * t;
 
-    // refracao: perto da borda o fundo e "puxado" para fora
-    float2 sp = p + n * lens * strength;
-    float3 col = mix(blurred.eval(sp).rgb, sharp.eval(sp).rgb, 0.45 * t);
+    // refracao forte na borda, com leve dispersao de cor
+    float2 off = n * lens * strength;
+    float r = sharp.eval(p + off * 0.90).r;
+    float gr = sharp.eval(p + off).g;
+    float bl = sharp.eval(p + off * 1.10).b;
+    float3 col = float3(r, gr, bl) + float3(0.025);
 
-    float lum = dot(col, float3(0.299, 0.587, 0.114));
-    col = mix(float3(lum), col, 1.10);
-    col = col * 0.88 + float3(0.09);
+    // linha escura fina logo dentro da borda + contorno branco brilhante
+    float dk = smoothstep(0.0, 1.5, depth) * (1.0 - smoothstep(1.5, 4.5, depth));
+    col *= 1.0 - 0.28 * dk;
 
-    // luz vinda do canto superior esquerdo
     float2 L = normalize(float2(-0.55, -0.83));
     float facing = dot(n, L);
     float hi = pow(max(facing, 0.0), 2.0);
     float lo = pow(max(-facing, 0.0), 2.0);
-    float rim = 1.0 - clamp(depth / 2.2, 0.0, 1.0);
-    col += float3(1.0) * (rim * (0.30 + 0.70 * hi + 0.25 * lo) + lens * (0.10 * hi + 0.05 * lo));
+    float rim = 1.0 - clamp(depth / 1.8, 0.0, 1.0);
+    col += float3(1.0) * (rim * (0.40 + 0.60 * hi + 0.30 * lo) + lens * (0.07 * hi + 0.04 * lo));
 
     col = clamp(col, float3(0.0), float3(1.0));
     return half4(half3(col * cover), half(cover));

@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        root.addView(dockBar, FrameLayout.LayoutParams(-1, dpi(76f), Gravity.BOTTOM))
+        root.addView(dockBar, FrameLayout.LayoutParams(-1, dpi(72f), Gravity.BOTTOM))
 
         // Gaveta
         adapter = AppAdapter(
@@ -269,19 +269,21 @@ class MainActivity : ComponentActivity() {
         if (key == lastKey) return
         lastKey = key
 
-        dockRadius = dp(38f)
-        val dockBottom = h - insetBottom - dp(20f)
-        dockRect.set(dp(24f), dockBottom - dp(76f), w - dp(24f), dockBottom)
-        expandedRect.set(dp(12f), insetTop + dp(12f), w - dp(12f), h - insetBottom - dp(12f))
+        // os dois vidros ocupam quase a largura da tela: o grande em cima, o dock embaixo
+        dockRadius = dp(30f)
+        val dockBottom = h - insetBottom - dp(10f)
+        dockRect.set(dp(10f), dockBottom - dp(72f), w - dp(10f), dockBottom)
+        expandedRect.set(dp(10f), insetTop + dp(14f), w - dp(10f), dockRect.top - dp(12f))
         travel = w * 0.7f
 
         (dockBar.layoutParams as FrameLayout.LayoutParams).apply {
-            setMargins(dpi(24f), 0, dpi(24f), insetBottom + dpi(20f))
+            height = dpi(72f)
+            setMargins(dpi(10f), 0, dpi(10f), insetBottom + dpi(10f))
         }
         (drawerBox.layoutParams as FrameLayout.LayoutParams).apply {
             setMargins(
-                dpi(12f), insetTop + dpi(12f), dpi(12f),
-                max(insetBottom, imeBottom) + dpi(12f)
+                dpi(10f), insetTop + dpi(14f), dpi(10f),
+                max((h - expandedRect.bottom).toInt(), imeBottom + dpi(12f))
             )
         }
         (homeBox.layoutParams as FrameLayout.LayoutParams).apply {
@@ -303,44 +305,30 @@ class MainActivity : ComponentActivity() {
 
         val inv = 1f - progress
         val e = 1f - inv * inv * inv        // borda esquerda do vidro grande vem na frente
-        val bE = progress * progress        // borda direita fica para tras -> estica como liquido
+        val bE = progress * progress        // borda direita fica para tras -> estica um pouco
 
-        // vidro grande entra pela direita
+        // vidro grande entra pela direita, acima do dock
         val b = RectF(
             expandedRect.left + (1f - e) * w,
             expandedRect.top,
             expandedRect.right + (1f - bE) * w,
             expandedRect.bottom
         )
-        val rb = dp(36f)
-
-        // a pagina inicial (dock + relogio) desliza para a esquerda
-        val dx = -progress * w * 0.5f
-        val fade = smooth(0.45f, 0.9f, progress)
-        val a = RectF(dockRect)
-        a.offset(dx, 0f)
-        val hh = dockRect.height() / 2f * (1f - fade)
-        a.top = dockRect.centerY() - hh
-        a.bottom = dockRect.centerY() + hh
-
         if (progress < 0.005f) {
-            // vidro grande fora da tela: forma vazia para o shader nao desenhar a area toda
-            b.set(a.centerX(), a.centerY(), a.centerX(), a.centerY())
+            // fora da tela: forma vazia para o shader nao desenhar a area toda
+            b.set(dockRect.centerX(), dockRect.centerY(), dockRect.centerX(), dockRect.centerY())
         }
-        glass.setShapes(a, dockRadius, b, rb)
+        // o dock fica sempre no lugar
+        glass.setShapes(dockRect, dockRadius, b, dp(32f))
 
         val contentA = ((progress - 0.2f) / 0.5f).coerceIn(0f, 1f)
         drawerBox.alpha = contentA
         drawerBox.translationX = (1f - e) * w
         drawerBox.visibility = if (progress > 0.02f) View.VISIBLE else View.INVISIBLE
 
-        val dockA = (1f - progress * 2.0f).coerceIn(0f, 1f)
-        dockBar.alpha = dockA
-        dockBar.translationX = dx
-        dockBar.visibility = if (dockA <= 0f) View.INVISIBLE else View.VISIBLE
-
+        // so o relogio sai de cena
         homeBox.alpha = (1f - progress * 1.8f).coerceIn(0f, 1f)
-        homeBox.translationX = dx
+        homeBox.translationX = -progress * w * 0.4f
     }
 
     /** Camada de hardware durante a animacao: a gaveta vira uma textura so, sem redesenhar os icones a cada quadro. */

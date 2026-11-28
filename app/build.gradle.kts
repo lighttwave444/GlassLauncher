@@ -11,7 +11,7 @@ android {
         applicationId = "com.glasslauncher.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionCode = 1
         versionName = "1.0"
     }
 
