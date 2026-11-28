@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
     private var downY = 0f
     private var dragging = false
     private var startP = 0f
-    private var dragStartY = 0f
+    private var dragStartX = 0f
     private var vt: VelocityTracker? = null
     private val slop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
 
@@ -273,7 +273,7 @@ class MainActivity : ComponentActivity() {
         val dockBottom = h - insetBottom - dp(20f)
         dockRect.set(dp(24f), dockBottom - dp(76f), w - dp(24f), dockBottom)
         expandedRect.set(dp(12f), insetTop + dp(12f), w - dp(12f), h - insetBottom - dp(12f))
-        travel = max(dockRect.top - expandedRect.top, dp(200f))
+        travel = w * 0.7f
 
         (dockBar.layoutParams as FrameLayout.LayoutParams).apply {
             setMargins(dpi(24f), 0, dpi(24f), insetBottom + dpi(20f))
@@ -299,38 +299,48 @@ class MainActivity : ComponentActivity() {
 
     private fun setProgress(p: Float) {
         progress = p.coerceIn(0f, 1f)
+        val w = root.width.toFloat()
 
         val inv = 1f - progress
-        val e = 1f - inv * inv * inv        // topo e laterais sobem na frente
-        val bE = progress * progress        // base fica para tras -> estica como liquido
+        val e = 1f - inv * inv * inv        // borda esquerda do vidro grande vem na frente
+        val bE = progress * progress        // borda direita fica para tras -> estica como liquido
 
+        // vidro grande entra pela direita
         val b = RectF(
-            lerp(dockRect.left, expandedRect.left, e),
-            lerp(dockRect.top, expandedRect.top, e),
-            lerp(dockRect.right, expandedRect.right, e),
-            lerp(dockRect.bottom, expandedRect.bottom, bE)
+            expandedRect.left + (1f - e) * w,
+            expandedRect.top,
+            expandedRect.right + (1f - bE) * w,
+            expandedRect.bottom
         )
-        val rb = lerp(dockRadius, dp(36f), e)
+        val rb = dp(36f)
 
-        // a barra do dock "derrete" para dentro da gaveta
-        val fade = smooth(0.5f, 0.9f, progress)
+        // a pagina inicial (dock + relogio) desliza para a esquerda
+        val dx = -progress * w * 0.5f
+        val fade = smooth(0.45f, 0.9f, progress)
         val a = RectF(dockRect)
+        a.offset(dx, 0f)
         val hh = dockRect.height() / 2f * (1f - fade)
         a.top = dockRect.centerY() - hh
         a.bottom = dockRect.centerY() + hh
+
+        if (progress < 0.005f) {
+            // vidro grande fora da tela: forma vazia para o shader nao desenhar a area toda
+            b.set(a.centerX(), a.centerY(), a.centerX(), a.centerY())
+        }
         glass.setShapes(a, dockRadius, b, rb)
 
-        val contentA = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+        val contentA = ((progress - 0.2f) / 0.5f).coerceIn(0f, 1f)
         drawerBox.alpha = contentA
-        drawerBox.translationY = (1f - contentA) * dp(30f)
+        drawerBox.translationX = (1f - e) * w
         drawerBox.visibility = if (progress > 0.02f) View.VISIBLE else View.INVISIBLE
 
-        val dockA = (1f - progress * 2.2f).coerceIn(0f, 1f)
+        val dockA = (1f - progress * 2.0f).coerceIn(0f, 1f)
         dockBar.alpha = dockA
+        dockBar.translationX = dx
         dockBar.visibility = if (dockA <= 0f) View.INVISIBLE else View.VISIBLE
 
-        homeBox.alpha = (1f - progress * 1.6f).coerceIn(0f, 1f)
-        homeBox.translationY = -progress * dp(40f)
+        homeBox.alpha = (1f - progress * 1.8f).coerceIn(0f, 1f)
+        homeBox.translationX = dx
     }
 
     /** Camada de hardware durante a animacao: a gaveta vira uma textura so, sem redesenhar os icones a cada quadro. */
@@ -377,17 +387,18 @@ class MainActivity : ComponentActivity() {
         if (dragging) return
         val dy = ev.y - downY
         val dx = ev.x - downX
-        if (abs(dy) <= slop || abs(dy) <= abs(dx)) return
-        if (progress < 0.01f && dy < 0) {
+        if (abs(dx) <= slop || abs(dx) <= abs(dy)) return
+        // puxar para a esquerda abre o vidro grande; para a direita fecha
+        if (progress < 0.01f && dx < 0) {
             dragging = true
-        } else if (progress > 0.01f && dy > 0 && !recycler.canScrollVertically(-1)) {
+        } else if (progress > 0.01f && dx > 0) {
             dragging = true
         }
         if (dragging) {
             anim?.cancel()
             setLayers(true)
             startP = progress
-            dragStartY = ev.y
+            dragStartX = ev.x
         }
     }
 
@@ -428,12 +439,12 @@ class MainActivity : ComponentActivity() {
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
                 maybeStartDrag(ev)
-                if (dragging) setProgress(startP + (dragStartY - ev.y) / travel)
+                if (dragging) setProgress(startP + (dragStartX - ev.x) / travel)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (dragging) {
                     vt?.computeCurrentVelocity(1000)
-                    val vy = vt?.yVelocity ?: 0f
+                    val vy = vt?.xVelocity ?: 0f
                     val target = when {
                         vy < -900f -> 1f
                         vy > 900f -> 0f
