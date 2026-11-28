@@ -333,16 +333,29 @@ class MainActivity : ComponentActivity() {
         homeBox.translationY = -progress * dp(40f)
     }
 
+    /** Camada de hardware durante a animacao: a gaveta vira uma textura so, sem redesenhar os icones a cada quadro. */
+    private fun setLayers(on: Boolean) {
+        val t = if (on) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+        drawerBox.setLayerType(t, null)
+        dockBar.setLayerType(t, null)
+        homeBox.setLayerType(t, null)
+    }
+
     private fun animateTo(target: Float) {
         anim?.cancel()
         if (target == 0f) {
             hideKeyboard()
             search.setText("")
         }
+        setLayers(true)
         anim = ValueAnimator.ofFloat(progress, target).apply {
-            duration = 380
-            interpolator = DecelerateInterpolator(1.6f)
+            duration = 280
+            interpolator = DecelerateInterpolator(1.4f)
             addUpdateListener { setProgress(it.animatedValue as Float) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) { setLayers(false) }
+                override fun onAnimationCancel(a: android.animation.Animator) { setLayers(false) }
+            })
             start()
         }
     }
@@ -372,6 +385,7 @@ class MainActivity : ComponentActivity() {
         }
         if (dragging) {
             anim?.cancel()
+            setLayers(true)
             startP = progress
             dragStartY = ev.y
         }

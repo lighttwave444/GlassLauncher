@@ -210,7 +210,6 @@ class GlassView(context: Context) : View(context) {
             shader.setFloatUniform("goo", max(goo, 1f))
             shader.setFloatUniform("bevel", max(bevel, 1f))
             shader.setFloatUniform("strength", strength)
-            shader.setFloatUniform("tint", 0.70f, 0.82f, 1.0f)
             c.drawRect(bounds, paint)
         }
 
@@ -224,7 +223,6 @@ uniform float2 radii;
 uniform float goo;
 uniform float bevel;
 uniform float strength;
-uniform float3 tint;
 
 float sdBox(float2 p, float2 c, float2 h, float r) {
     float2 q = abs(p - c) - h + float2(r);
@@ -247,29 +245,32 @@ half4 main(float2 p) {
         return half4(0.0, 0.0, 0.0, half(0.20 * s * s));
     }
     float cover = clamp(0.5 - d, 0.0, 1.0);
+    float depth = max(-d, 0.0);
 
-    // normal da borda (gradiente do campo de distancia)
+    // Miolo do vidro (longe da borda): so desfoque + veu branco neutro. Barato.
+    if (depth > bevel) {
+        float3 c = blurred.eval(p).rgb;
+        float l = dot(c, float3(0.299, 0.587, 0.114));
+        c = mix(float3(l), c, 1.10);
+        c = c * 0.88 + float3(0.09);
+        return half4(half3(c * cover), half(cover));
+    }
+
+    // Borda: normal por diferenca para frente (3 avaliacoes em vez de 5)
     float e = 1.5;
-    float2 g = float2(
-        sdScene(p + float2(e, 0.0)) - sdScene(p - float2(e, 0.0)),
-        sdScene(p + float2(0.0, e)) - sdScene(p - float2(0.0, e))
-    );
+    float2 g = float2(sdScene(p + float2(e, 0.0)) - d, sdScene(p + float2(0.0, e)) - d);
     float2 n = g / max(length(g), 0.0001);
 
-    float depth = max(-d, 0.0);
     float t = 1.0 - clamp(depth / bevel, 0.0, 1.0);
     float lens = t * t;
 
     // refracao: perto da borda o fundo e "puxado" para fora
     float2 sp = p + n * lens * strength;
-    float3 bl = blurred.eval(sp).rgb;
-    float3 sh = sharp.eval(sp).rgb;
-    float3 col = mix(bl, sh, 0.15 + 0.45 * t);
+    float3 col = mix(blurred.eval(sp).rgb, sharp.eval(sp).rgb, 0.45 * t);
 
-    // mais cor e um toque de tinta clara
     float lum = dot(col, float3(0.299, 0.587, 0.114));
-    col = mix(float3(lum), col, 1.25);
-    col = col * 0.80 + tint * 0.18 + 0.05;
+    col = mix(float3(lum), col, 1.10);
+    col = col * 0.88 + float3(0.09);
 
     // luz vinda do canto superior esquerdo
     float2 L = normalize(float2(-0.55, -0.83));
