@@ -389,7 +389,7 @@ class MainActivity : ComponentActivity() {
 
         // proporcoes tiradas da captura de referencia
         val side = w * 0.065f
-        dockRadius = dp(32f)
+        dockRadius = dp(40f)
         val dockH = h * 0.115f
         val dockBottom = minOf(h * 0.963f, h - insetBottom - dp(8f))
         dockRect.set(side, dockBottom - dockH, w - side, dockBottom)
@@ -440,7 +440,7 @@ class MainActivity : ComponentActivity() {
             b.set(dockRect.centerX(), dockRect.centerY(), dockRect.centerX(), dockRect.centerY())
         }
         // o dock fica sempre no lugar
-        glass.setShapes(dockRect, dockRadius, b, dp(32f))
+        glass.setShapes(dockRect, dockRadius, b, dp(44f))
 
         val contentA = ((progress - 0.2f) / 0.5f).coerceIn(0f, 1f)
         drawerBox.alpha = contentA
@@ -581,13 +581,24 @@ class MainActivity : ComponentActivity() {
 
     private fun loadApps() {
         io.execute {
-            val list = AppLoader.load(packageManager, packageName)
+            val pm = packageManager
+            val list = AppLoader.load(pm, packageName)          // rapido, sem icones
+            val dock = resolveDock(list)
             runOnUiThread {
                 allApps = list
+                dockPkgs.clear()
+                dockPkgs.addAll(dock)
                 applyFilter(search.text.toString())
-                initDock()
-                rebuildDock()
             }
+            // 1) icones do dock primeiro  2) depois a gaveta
+            list.filter { it.pkg in dock }.forEach { AppLoader.loadIcon(pm, it) }
+            runOnUiThread { rebuildDock() }
+            var n = 0
+            for (a in list) {
+                if (a.icon == null) AppLoader.loadIcon(pm, a)
+                if (++n == 28) runOnUiThread { adapter.notifyDataSetChanged() }
+            }
+            runOnUiThread { adapter.notifyDataSetChanged() }
         }
     }
 
@@ -654,18 +665,17 @@ class MainActivity : ComponentActivity() {
     // Dock
     // ------------------------------------------------------------------
 
-    private fun initDock() {
+    private fun resolveDock(list: List<AppItem>): List<String> {
         val saved = prefs.getString("dock", null)
-        dockPkgs.clear()
         if (saved == null) {
-            dockPkgs.addAll(defaultDock())
-            saveDock()
-        } else {
-            dockPkgs.addAll(saved.split(",").filter { p -> p.isNotBlank() && allApps.any { it.pkg == p } })
+            val d = defaultDock(list)
+            prefs.edit().putString("dock", d.joinToString(",")).apply()
+            return d
         }
+        return saved.split(",").filter { p -> p.isNotBlank() && list.any { it.pkg == p } }
     }
 
-    private fun defaultDock(): List<String> {
+    private fun defaultDock(list: List<AppItem>): List<String> {
         val probes = listOf(
             Intent(Intent.ACTION_DIAL),
             Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
@@ -676,9 +686,9 @@ class MainActivity : ComponentActivity() {
         for (p in probes) {
             val pkg = packageManager.resolveActivity(p, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
                 ?.activityInfo?.packageName
-            if (pkg != null && pkg != "android" && allApps.any { it.pkg == pkg } && pkg !in out) out.add(pkg)
+            if (pkg != null && pkg != "android" && list.any { it.pkg == pkg } && pkg !in out) out.add(pkg)
         }
-        for (a in allApps) {
+        for (a in list) {
             if (out.size >= 4) break
             if (a.pkg !in out) out.add(a.pkg)
         }
@@ -700,7 +710,7 @@ class MainActivity : ComponentActivity() {
                 setOnLongClickListener { appMenu(app); true }
             }
             val slot = FrameLayout(this)
-            slot.addView(iv, FrameLayout.LayoutParams(dpi(56f), dpi(56f), Gravity.CENTER))
+            slot.addView(iv, FrameLayout.LayoutParams(dpi(64f), dpi(64f), Gravity.CENTER))
             dockBar.addView(slot, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
     }

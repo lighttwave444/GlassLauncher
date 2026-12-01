@@ -30,8 +30,8 @@ import kotlin.math.min
 class GlassView(context: Context) : View(context) {
 
     // ---- AJUSTES DO VIDRO (mexa aqui para mudar o visual) ----
-    private val bevel = context.dp(7f)       // largura da faixa de refracao nas bordas (so a beirada)
-    private val strength = context.dp(5f)    // quanto a borda "entorta" o fundo (pouco: miolo sem distorcao)
+    private val bevel = context.dp(11f)      // largura da faixa de refracao nas bordas
+    private val strength = context.dp(9f)    // quanto a borda "entorta" o fundo (o miolo fica reto)
     private val rimW = context.dp(2.4f)      // espessura do contorno do vidro
     private val goo = context.dp(7f)         // fusao entre as formas (pequena: os dois vidros ficam separados)
     // -----------------------------------------------------------
@@ -91,7 +91,12 @@ class GlassView(context: Context) : View(context) {
             invalidate()
             return
         }
-        val s = centerCrop(src, width, height)
+        val soft = centerCrop(src, width, height)
+        val s = try {
+            soft.copy(Bitmap.Config.HARDWARE, false)?.also { soft.recycle() } ?: soft
+        } catch (t: Throwable) {
+            soft
+        }
         sharp = s
         agsl = null
         if (Build.VERSION.SDK_INT >= 33) {
@@ -225,7 +230,10 @@ uniform float rimW;
 
 float sdBox(float2 p, float2 c, float2 h, float r) {
     float2 q = abs(p - c) - h + float2(r);
-    return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    float2 m = max(q, float2(0.0));
+    // canto "squircle" (curvatura continua, como o vidro da Apple): norma 3 em vez de 2
+    float k = pow(pow(m.x, 3.0) + pow(m.y, 3.0), 0.33333334);
+    return k + min(max(q.x, q.y), 0.0) - r;
 }
 
 float sdScene(float2 p) {
@@ -238,45 +246,62 @@ float sdScene(float2 p) {
 half4 main(float2 p) {
     float d = sdScene(p);
 
-    // sombra bem suave fora do vidro
+    // sombra suave embaixo do vidro (da profundidade)
     if (d > 0.5) {
-        float s = 1.0 - clamp(d / 22.0, 0.0, 1.0);
-        return half4(0.0, 0.0, 0.0, half(0.16 * s * s));
+        float s = 1.0 - clamp(d / 28.0, 0.0, 1.0);
+        return half4(0.0, 0.0, 0.0, half(0.22 * s * s));
     }
     float cover = clamp(0.5 - d, 0.0, 1.0);
     float depth = max(-d, 0.0);
+    float inner = bevel * 2.6;          // faixa do brilho interno
 
-    // Miolo: vidro limpo, so a imagem de fundo (com um veu quase invisivel)
-    if (depth > bevel) {
+    // Miolo: vidro limpo, so a imagem de fundo
+    if (depth > inner) {
         float3 c = sharp.eval(p).rgb + float3(0.025);
         return half4(half3(c * cover), half(cover));
     }
 
-    // Borda: normal por diferenca para frente
+    // normal da borda (gradiente do campo de distancia)
     float e = 1.5;
     float2 g = float2(sdScene(p + float2(e, 0.0)) - d, sdScene(p + float2(0.0, e)) - d);
     float2 n = g / max(length(g), 0.0001);
 
+    // lente: 1 na beirada, suave ate 0 no miolo (nada distorce no centro)
     float t = 1.0 - clamp(depth / bevel, 0.0, 1.0);
-    float lens = t * t * t;
+    float lens = t * t * (3.0 - 2.0 * t);
+    lens = lens * lens;
 
-    // refracao forte na borda, com leve dispersao de cor
-    float2 off = n * lens * strength;
-    float r = sharp.eval(p + off * 0.96).r;
-    float gr = sharp.eval(p + off).g;
-    float bl = sharp.eval(p + off * 1.04).b;
-    float3 col = float3(r, gr, bl) + float3(0.025);
+    float3 col;
+    if (lens > 0.001) {
+        // refracao + leve dispersao de cor
+        float2 off = n * lens * strength;
+        col = float3(
+            sharp.eval(p + off * 0.94).r,
+            sharp.eval(p + off).g,
+            sharp.eval(p + off * 1.06).b
+        );
+    } else {
+        col = sharp.eval(p).rgb;
+    }
+    col += float3(0.025);
 
-    // linha escura fina logo dentro da borda + contorno branco brilhante
-    float dk = smoothstep(0.0, rimW * 0.6, depth) * (1.0 - smoothstep(rimW * 0.6, rimW * 2.4, depth));
-    col *= 1.0 - 0.34 * dk;
-
+    // luz vinda do canto superior esquerdo
     float2 L = normalize(float2(-0.55, -0.83));
     float facing = dot(n, L);
     float hi = pow(max(facing, 0.0), 2.0);
     float lo = pow(max(-facing, 0.0), 2.0);
+
+    // brilho interno suave (espessura do vidro) + sombra interna do lado oposto
+    float glow = 1.0 - clamp(depth / inner, 0.0, 1.0);
+    glow = glow * glow;
+    col += float3(1.0) * glow * (0.17 * hi + 0.07 * lo + 0.02);
+    col *= 1.0 - 0.12 * glow * lo;
+
+    // linha escura fina logo dentro da borda + contorno branco brilhante
+    float dk = smoothstep(0.0, rimW * 0.6, depth) * (1.0 - smoothstep(rimW * 0.6, rimW * 2.4, depth));
+    col *= 1.0 - 0.30 * dk;
     float rim = 1.0 - clamp(depth / rimW, 0.0, 1.0);
-    col += float3(1.0) * (rim * (0.45 + 0.55 * hi + 0.30 * lo) + lens * (0.10 * hi + 0.05 * lo));
+    col += float3(1.0) * rim * (0.45 + 0.55 * hi + 0.30 * lo);
 
     col = clamp(col, float3(0.0), float3(1.0));
     return half4(half3(col * cover), half(cover));

@@ -18,6 +18,7 @@ class AppAdapter(
         private set
 
     fun submit(list: List<AppItem>) {
+        if (list == items) return
         items = list
         notifyDataSetChanged()
     }
@@ -27,13 +28,13 @@ class AppAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val c = parent.context
-        // Icones pequenos (46dp) para caberem 4 colunas.
+        // Icones maiores (60dp), 4 colunas.
         val icon = ImageView(c).apply {
-            layoutParams = LinearLayout.LayoutParams(c.dpi(46f), c.dpi(46f))
+            layoutParams = LinearLayout.LayoutParams(c.dpi(60f), c.dpi(60f))
         }
         val label = TextView(c).apply {
             setTextColor(Color.WHITE)
-            textSize = 11f
+            textSize = 12f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
@@ -43,7 +44,7 @@ class AppAdapter(
         val root = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, c.dpi(10f), 0, c.dpi(10f))
+            setPadding(0, c.dpi(9f), 0, c.dpi(9f))
             layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
