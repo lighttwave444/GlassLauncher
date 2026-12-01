@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
         buildUi()
         setContentView(root)
 
-        glass.strengthScale = prefs.getFloat("glass_scale2", 1f)
+        glass.strengthScale = prefs.getFloat("glass_scale2", 1.7f)
         loadWallpaper(false)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -425,28 +425,32 @@ class MainActivity : ComponentActivity() {
         progress = p.coerceIn(0f, 1f)
         val w = root.width.toFloat()
 
+        // Como no video: o vidro nasce como uma gota na borda direita e cresce ate virar o painel grande.
+        // A altura cresce na frente e a largura vem depois, o que da o ar de liquido.
         val inv = 1f - progress
-        val e = 1f - inv * inv * inv        // borda esquerda do vidro grande vem na frente
-        val bE = progress * progress        // borda direita fica para tras -> estica um pouco
-
-        // vidro grande entra pela direita, acima do dock
-        val b = RectF(
-            expandedRect.left + (1f - e) * w,
-            expandedRect.top,
-            expandedRect.right + (1f - bE) * w,
-            expandedRect.bottom
-        )
+        val easeH = 1f - inv * inv * inv          // sobe rapido
+        val easeW = smooth(0f, 1f, progress)      // abre devagar
+        val r0 = dp(48f)
+        val cx = lerp(w - dp(8f), expandedRect.centerX(), easeW)
+        val cy = expandedRect.centerY()
+        val hw = lerp(r0, expandedRect.width() / 2f, easeW)
+        val hh = lerp(r0, expandedRect.height() / 2f, easeH)
+        val b = RectF(cx - hw, cy - hh, cx + hw, cy + hh)
+        val rb = lerp(r0, dp(42f), easeW)
         if (progress < 0.005f) {
-            // fora da tela: forma vazia para o shader nao desenhar a area toda
+            // sem vidro grande: forma vazia para o shader nao desenhar a area toda
             b.set(dockRect.centerX(), dockRect.centerY(), dockRect.centerX(), dockRect.centerY())
         }
-        // o dock fica sempre no lugar
-        glass.setShapes(dockRect, dockRadius, b, dp(42f))
+        glass.setShapes(dockRect, dockRadius, b, rb)
 
-        val contentA = ((progress - 0.2f) / 0.5f).coerceIn(0f, 1f)
+        // fundo fora do vidro desfoca enquanto a gota existe e volta a ficar nitido ao abrir
+        glass.blurAmount = smooth(0f, 0.12f, progress) * (1f - smooth(0.35f, 0.95f, progress))
+
+        val contentA = ((progress - 0.55f) / 0.45f).coerceIn(0f, 1f)
         drawerBox.alpha = contentA
-        drawerBox.translationX = (1f - e) * w
-        drawerBox.visibility = if (progress > 0.02f) View.VISIBLE else View.INVISIBLE
+        drawerBox.scaleX = lerp(0.92f, 1f, contentA)
+        drawerBox.scaleY = lerp(0.92f, 1f, contentA)
+        drawerBox.visibility = if (progress > 0.3f) View.VISIBLE else View.INVISIBLE
 
         // so o relogio sai de cena
         homeBox.alpha = (1f - progress * 1.8f).coerceIn(0f, 1f)

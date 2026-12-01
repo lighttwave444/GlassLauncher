@@ -17,6 +17,7 @@ import android.util.Log
 import android.view.View
 import androidx.annotation.RequiresApi
 import java.util.Random
+import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 
@@ -42,6 +43,20 @@ class GlassView(context: Context) : View(context) {
             field = v
             invalidate()
         }
+
+    /** 0..1: quanto o fundo FORA do vidro fica desfocado (so durante a animacao, como no video). */
+    var blurAmount = 0f
+        set(v) {
+            if (v != field) {
+                field = v
+                invalidate()
+            }
+        }
+
+    private var blurBmp: Bitmap? = null
+    private val blurPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val blurExec = Executors.newSingleThreadExecutor()
+    private var buildGen = 0
 
     private var source: Bitmap? = null
     private var sharp: Bitmap? = null
@@ -105,6 +120,23 @@ class GlassView(context: Context) : View(context) {
             soft
         }
         sharp = s
+        blurBmp = null
+        val gen = ++buildGen
+        val w = width
+        val h = height
+        blurExec.execute {
+            try {
+                val bl = blurred(centerCrop(src, w, h))
+                val hw = try { bl.copy(Bitmap.Config.HARDWARE, false)?.also { bl.recycle() } ?: bl } catch (t: Throwable) { bl }
+                post {
+                    if (gen == buildGen) {
+                        blurBmp = hw
+                        invalidate()
+                    }
+                }
+            } catch (t: Throwable) {
+            }
+        }
         agsl = null
         if (Build.VERSION.SDK_INT >= 33) {
             agsl = try {
@@ -124,6 +156,11 @@ class GlassView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         sharp?.let { canvas.drawBitmap(it, 0f, 0f, bgPaint) }
+        val bb = blurBmp
+        if (blurAmount > 0.01f && bb != null) {
+            blurPaint.alpha = (blurAmount.coerceIn(0f, 1f) * 255f).toInt()
+            canvas.drawBitmap(bb, 0f, 0f, blurPaint)
+        }
 
         val bounds = RectF(shapeA)
         bounds.union(shapeB)
@@ -173,6 +210,17 @@ class GlassView(context: Context) : View(context) {
         m.postTranslate((w - src.width * scale) / 2f, (h - src.height * scale) / 2f)
         Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
         return out
+    }
+
+    /** Desfoque barato: reduz aos poucos e amplia com filtro bilinear (roda fora da thread principal). */
+    private fun blurred(src: Bitmap): Bitmap {
+        val tw = max(1, src.width / 14)
+        var cur = src
+        while (cur.width / 2 >= tw) {
+            cur = Bitmap.createScaledBitmap(cur, cur.width / 2, cur.height / 2, true)
+        }
+        val mid = Bitmap.createScaledBitmap(cur, max(1, cur.width * 2), max(1, cur.height * 2), true)
+        return Bitmap.createScaledBitmap(mid, src.width, src.height, true)
     }
 
     /** Papel de parede padrao: gradiente + manchas de cor + estrelinhas. */
@@ -329,7 +377,7 @@ half4 main(float2 p) {
     float dk = smoothstep(0.0, rimW * 0.5, depth) * (1.0 - smoothstep(rimW * 0.5, rimW * 3.0, depth));
     col *= 1.0 - 0.40 * dk;
     float rim = 1.0 - clamp(depth / rimW, 0.0, 1.0);
-    col += float3(1.0) * rim * (0.40 + 0.60 * hi + 0.30 * lo);
+    col += float3(1.0) * rim * (0.35 + 0.75 * hi + 0.45 * lo);
 
     col = clamp(col, float3(0.0), float3(1.0));
     return half4(half3(col * cover), half(cover));
