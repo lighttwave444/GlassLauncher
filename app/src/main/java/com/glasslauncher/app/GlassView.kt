@@ -31,12 +31,12 @@ class GlassView(context: Context) : View(context) {
 
     // ---- AJUSTES DO VIDRO (mexa aqui para mudar o visual) ----
     private val bevel = context.dp(44f)      // largura MAXIMA da lente nas bordas (vidro fino usa menos)
-    private val strength = context.dp(14f)   // quanto a borda "entorta" o fundo (o miolo fica reto)
+    private val strength = context.dp(6f)    // forca da lente (multiplicada pelo nivel escolhido no menu)
     private val rimW = context.dp(2f)        // espessura do contorno do vidro
     private val goo = context.dp(7f)         // fusao entre as formas (pequena: os dois vidros ficam separados)
     // -----------------------------------------------------------
 
-    /** 0.5 = suave, 1 = medio, 2 = igual ao video de referencia */
+    /** 0.5 = suave, 1 = medio, 1.7 = igual ao video de referencia */
     var strengthScale = 1f
         set(v) {
             field = v
@@ -293,17 +293,20 @@ half4 main(float2 p) {
     float2 g = float2(sdScene(p + float2(e, 0.0)) - d, sdScene(p + float2(0.0, e)) - d);
     float2 n = g / max(length(g), 0.0001);
 
+    // lente de cupula: o desvio e forte na beirada e vai caindo ate o centro
     float u = clamp(depth / band, 0.0, 1.0);
-    float lens = (1.0 - u) * (1.0 - u);
+    float v = 1.0 - u;
+    float slope = min(v / sqrt(max(1.0 - v * v, 0.02)), 2.5);
+    float lens = (u < 1.0) ? slope : 0.0;
 
     float3 col;
     if (lens > 0.001) {
         // refracao: o fundo de dentro e puxado para a borda, com leve dispersao de cor
-        float2 off = -n * lens * strength * (band / bevel);
+        float2 off = -n * lens * strength;
         col = float3(
-            sharp.eval(p + off * 0.94).r,
+            sharp.eval(p + off * 0.97).r,
             sharp.eval(p + off).g,
-            sharp.eval(p + off * 1.06).b
+            sharp.eval(p + off * 1.03).b
         );
     } else {
         col = sharp.eval(p).rgb;
@@ -319,7 +322,7 @@ half4 main(float2 p) {
     // espessura do vidro: borda levemente escura + brilho suave perto da luz
     float glow = 1.0 - clamp(depth / inner, 0.0, 1.0);
     glow = glow * glow;
-    col *= 1.0 - 0.18 * glow;
+    col *= 1.0 - 0.25 * glow;
     col += float3(1.0) * glow * (0.16 * hi + 0.06 * lo);
 
     // linha escura fina logo dentro do contorno + contorno branco brilhante

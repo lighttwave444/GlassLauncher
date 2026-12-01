@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
         buildUi()
         setContentView(root)
 
-        glass.strengthScale = prefs.getFloat("glass_scale", 1f)
+        glass.strengthScale = prefs.getFloat("glass_scale2", 1f)
         loadWallpaper(false)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -741,9 +741,9 @@ class MainActivity : ComponentActivity() {
                     }
                     2 -> startActivity(Intent(Settings.ACTION_SETTINGS))
                     3, 4, 5 -> {
-                        val v = when (which) { 3 -> 0.5f; 4 -> 1f; else -> 2f }
+                        val v = when (which) { 3 -> 0.5f; 4 -> 1f; else -> 1.7f }
                         glass.strengthScale = v
-                        prefs.edit().putFloat("glass_scale", v).apply()
+                        prefs.edit().putFloat("glass_scale2", v).apply()
                     }
                 }
             }
