@@ -720,7 +720,11 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------
 
     private fun homeMenu() {
+        val build = try {
+            packageManager.getPackageInfo(packageName, 0).versionCode
+        } catch (e: Exception) { 0 }
         AlertDialog.Builder(this)
+            .setTitle("Glass Launcher - build $build")
             .setItems(arrayOf("Trocar papel de parede", "Usar papel de parede do celular", "Configuracoes")) { _, which ->
                 when (which) {
                     0 -> pickImage.launch(arrayOf("image/*"))

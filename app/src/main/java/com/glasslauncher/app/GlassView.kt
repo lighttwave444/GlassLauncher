@@ -30,9 +30,9 @@ import kotlin.math.min
 class GlassView(context: Context) : View(context) {
 
     // ---- AJUSTES DO VIDRO (mexa aqui para mudar o visual) ----
-    private val bevel = context.dp(24f)      // largura da faixa de refracao nas bordas
-    private val strength = context.dp(11f)   // quanto a borda "entorta" o fundo (o miolo fica reto)
-    private val rimW = context.dp(2.4f)      // espessura do contorno do vidro
+    private val bevel = context.dp(44f)      // largura MAXIMA da lente nas bordas (vidro fino usa menos)
+    private val strength = context.dp(14f)   // quanto a borda "entorta" o fundo (o miolo fica reto)
+    private val rimW = context.dp(2f)        // espessura do contorno do vidro
     private val goo = context.dp(7f)         // fusao entre as formas (pequena: os dois vidros ficam separados)
     // -----------------------------------------------------------
 
@@ -104,6 +104,11 @@ class GlassView(context: Context) : View(context) {
                 AgslGlass(s)
             } catch (t: Throwable) {
                 Log.e("GlassView", "AGSL falhou, usando fallback", t)
+                post {
+                    android.widget.Toast.makeText(
+                        context, "Vidro simples (shader falhou): " + t.message, android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
                 null
             }
         }
@@ -121,7 +126,17 @@ class GlassView(context: Context) : View(context) {
 
         val ag = agsl
         if (Build.VERSION.SDK_INT >= 33 && ag != null) {
-            ag.draw(canvas, shapeA, radA, shapeB, radB, bounds, goo, bevel, strength, rimW)
+            try {
+                ag.draw(canvas, shapeA, radA, shapeB, radB, bounds, goo, bevel, strength, rimW)
+            } catch (t: Throwable) {
+                agsl = null
+                post {
+                    android.widget.Toast.makeText(
+                        context, "Vidro simples (erro ao desenhar): " + t.message, android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    invalidate()
+                }
+            }
         } else {
             drawFallback(canvas)
         }
@@ -242,7 +257,10 @@ float sdScene(float2 p) {
 }
 
 half4 main(float2 p) {
-    float d = sdScene(p);
+    float a = sdBox(p, rectA.xy, rectA.zw, radii.x);
+    float b = sdBox(p, rectB.xy, rectB.zw, radii.y);
+    float hh = max(goo - abs(a - b), 0.0) / goo;
+    float d = min(a, b) - hh * hh * goo * 0.25;
 
     // sombra suave embaixo do vidro (da profundidade)
     if (d > 0.5) {
@@ -251,7 +269,11 @@ half4 main(float2 p) {
     }
     float cover = clamp(0.5 - d, 0.0, 1.0);
     float depth = max(-d, 0.0);
-    float inner = bevel * 1.6;          // faixa do brilho interno
+
+    // Lente "cupula": vidro fino (dock) entorta quase todo; vidro grande so perto da borda
+    float R = (a < b) ? min(rectA.z, rectA.w) : min(rectB.z, rectB.w);
+    float band = max(min(R * 0.9, bevel), 1.0);
+    float inner = band * 1.3;
 
     // Miolo: vidro limpo, so a imagem de fundo
     if (depth > inner) {
@@ -264,14 +286,13 @@ half4 main(float2 p) {
     float2 g = float2(sdScene(p + float2(e, 0.0)) - d, sdScene(p + float2(0.0, e)) - d);
     float2 n = g / max(length(g), 0.0001);
 
-    // lente: 1 na beirada, cai suave ate 0 (o miolo nao distorce)
-    float t = 1.0 - clamp(depth / bevel, 0.0, 1.0);
-    float lens = t * t;
+    float u = clamp(depth / band, 0.0, 1.0);
+    float lens = (1.0 - u) * (1.0 - u);
 
     float3 col;
     if (lens > 0.001) {
-        // refracao + leve dispersao de cor
-        float2 off = -n * lens * strength;
+        // refracao: o fundo de dentro e puxado para a borda, com leve dispersao de cor
+        float2 off = -n * lens * strength * (band / bevel);
         col = float3(
             sharp.eval(p + off * 0.94).r,
             sharp.eval(p + off).g,
@@ -288,17 +309,17 @@ half4 main(float2 p) {
     float hi = pow(max(facing, 0.0), 2.0);
     float lo = pow(max(-facing, 0.0), 2.0);
 
-    // brilho interno suave (espessura do vidro) + sombra interna do lado oposto
+    // espessura do vidro: borda levemente escura + brilho suave perto da luz
     float glow = 1.0 - clamp(depth / inner, 0.0, 1.0);
     glow = glow * glow;
-    col += float3(1.0) * glow * (0.17 * hi + 0.07 * lo + 0.02);
-    col *= 1.0 - 0.12 * glow * lo;
+    col *= 1.0 - 0.18 * glow;
+    col += float3(1.0) * glow * (0.16 * hi + 0.06 * lo);
 
-    // linha escura fina logo dentro da borda + contorno branco brilhante
-    float dk = smoothstep(0.0, rimW * 0.6, depth) * (1.0 - smoothstep(rimW * 0.6, rimW * 2.4, depth));
-    col *= 1.0 - 0.30 * dk;
+    // linha escura fina logo dentro do contorno + contorno branco brilhante
+    float dk = smoothstep(0.0, rimW * 0.5, depth) * (1.0 - smoothstep(rimW * 0.5, rimW * 3.0, depth));
+    col *= 1.0 - 0.40 * dk;
     float rim = 1.0 - clamp(depth / rimW, 0.0, 1.0);
-    col += float3(1.0) * rim * (0.45 + 0.55 * hi + 0.30 * lo);
+    col += float3(1.0) * rim * (0.40 + 0.60 * hi + 0.30 * lo);
 
     col = clamp(col, float3(0.0), float3(1.0));
     return half4(half3(col * cover), half(cover));
