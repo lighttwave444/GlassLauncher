@@ -440,7 +440,7 @@ class MainActivity : ComponentActivity() {
             b.set(dockRect.centerX(), dockRect.centerY(), dockRect.centerX(), dockRect.centerY())
         }
         // o dock fica sempre no lugar
-        glass.setShapes(dockRect, dockRadius, b, dp(44f))
+        glass.setShapes(dockRect, dockRadius, b, dp(42f))
 
         val contentA = ((progress - 0.2f) / 0.5f).coerceIn(0f, 1f)
         drawerBox.alpha = contentA

@@ -30,8 +30,8 @@ import kotlin.math.min
 class GlassView(context: Context) : View(context) {
 
     // ---- AJUSTES DO VIDRO (mexa aqui para mudar o visual) ----
-    private val bevel = context.dp(11f)      // largura da faixa de refracao nas bordas
-    private val strength = context.dp(9f)    // quanto a borda "entorta" o fundo (o miolo fica reto)
+    private val bevel = context.dp(24f)      // largura da faixa de refracao nas bordas
+    private val strength = context.dp(11f)   // quanto a borda "entorta" o fundo (o miolo fica reto)
     private val rimW = context.dp(2.4f)      // espessura do contorno do vidro
     private val goo = context.dp(7f)         // fusao entre as formas (pequena: os dois vidros ficam separados)
     // -----------------------------------------------------------
@@ -230,10 +230,8 @@ uniform float rimW;
 
 float sdBox(float2 p, float2 c, float2 h, float r) {
     float2 q = abs(p - c) - h + float2(r);
-    float2 m = max(q, float2(0.0));
-    // canto "squircle" (curvatura continua, como o vidro da Apple): norma 3 em vez de 2
-    float k = pow(pow(m.x, 3.0) + pow(m.y, 3.0), 0.33333334);
-    return k + min(max(q.x, q.y), 0.0) - r;
+    // canto em arco circular (igual ao do video de referencia)
+    return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
 float sdScene(float2 p) {
@@ -253,7 +251,7 @@ half4 main(float2 p) {
     }
     float cover = clamp(0.5 - d, 0.0, 1.0);
     float depth = max(-d, 0.0);
-    float inner = bevel * 2.6;          // faixa do brilho interno
+    float inner = bevel * 1.6;          // faixa do brilho interno
 
     // Miolo: vidro limpo, so a imagem de fundo
     if (depth > inner) {
@@ -266,15 +264,14 @@ half4 main(float2 p) {
     float2 g = float2(sdScene(p + float2(e, 0.0)) - d, sdScene(p + float2(0.0, e)) - d);
     float2 n = g / max(length(g), 0.0001);
 
-    // lente: 1 na beirada, suave ate 0 no miolo (nada distorce no centro)
+    // lente: 1 na beirada, cai suave ate 0 (o miolo nao distorce)
     float t = 1.0 - clamp(depth / bevel, 0.0, 1.0);
-    float lens = t * t * (3.0 - 2.0 * t);
-    lens = lens * lens;
+    float lens = t * t;
 
     float3 col;
     if (lens > 0.001) {
         // refracao + leve dispersao de cor
-        float2 off = n * lens * strength;
+        float2 off = -n * lens * strength;
         col = float3(
             sharp.eval(p + off * 0.94).r,
             sharp.eval(p + off).g,
