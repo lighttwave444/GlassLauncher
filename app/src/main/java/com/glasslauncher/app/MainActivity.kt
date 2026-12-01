@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
         buildUi()
         setContentView(root)
 
-        glass.strengthScale = prefs.getFloat("glass_scale2", 1.7f)
+        glass.strengthScale = prefs.getFloat("glass_scale3", 1f)
         loadWallpaper(false)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -733,7 +733,7 @@ class MainActivity : ComponentActivity() {
             .setItems(
                 arrayOf(
                     "Trocar papel de parede", "Usar papel de parede do celular", "Configuracoes",
-                    "Vidro: suave", "Vidro: medio", "Vidro: igual ao video"
+                    "Vidro: suave", "Vidro: igual ao Dockwalls", "Vidro: forte"
                 )
             ) { _, which ->
                 when (which) {
@@ -745,9 +745,9 @@ class MainActivity : ComponentActivity() {
                     }
                     2 -> startActivity(Intent(Settings.ACTION_SETTINGS))
                     3, 4, 5 -> {
-                        val v = when (which) { 3 -> 0.5f; 4 -> 1f; else -> 1.7f }
+                        val v = when (which) { 3 -> 0.6f; 4 -> 1f; else -> 1.35f }
                         glass.strengthScale = v
-                        prefs.edit().putFloat("glass_scale2", v).apply()
+                        prefs.edit().putFloat("glass_scale3", v).apply()
                     }
                 }
             }
