@@ -36,6 +36,13 @@ class GlassView(context: Context) : View(context) {
     private val goo = context.dp(7f)         // fusao entre as formas (pequena: os dois vidros ficam separados)
     // -----------------------------------------------------------
 
+    /** 0.5 = suave, 1 = medio, 2 = igual ao video de referencia */
+    var strengthScale = 1f
+        set(v) {
+            field = v
+            invalidate()
+        }
+
     private var source: Bitmap? = null
     private var sharp: Bitmap? = null
     private var agsl: AgslGlass? = null
@@ -127,7 +134,7 @@ class GlassView(context: Context) : View(context) {
         val ag = agsl
         if (Build.VERSION.SDK_INT >= 33 && ag != null) {
             try {
-                ag.draw(canvas, shapeA, radA, shapeB, radB, bounds, goo, bevel, strength, rimW)
+                ag.draw(canvas, shapeA, radA, shapeB, radB, bounds, goo, bevel, strength * strengthScale, rimW)
             } catch (t: Throwable) {
                 agsl = null
                 post {

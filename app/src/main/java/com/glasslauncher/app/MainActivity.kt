@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
         buildUi()
         setContentView(root)
 
+        glass.strengthScale = prefs.getFloat("glass_scale", 1f)
         loadWallpaper(false)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -725,7 +726,12 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) { 0 }
         AlertDialog.Builder(this)
             .setTitle("Glass Launcher - build $build")
-            .setItems(arrayOf("Trocar papel de parede", "Usar papel de parede do celular", "Configuracoes")) { _, which ->
+            .setItems(
+                arrayOf(
+                    "Trocar papel de parede", "Usar papel de parede do celular", "Configuracoes",
+                    "Vidro: suave", "Vidro: medio", "Vidro: igual ao video"
+                )
+            ) { _, which ->
                 when (which) {
                     0 -> pickImage.launch(arrayOf("image/*"))
                     1 -> {
@@ -734,6 +740,11 @@ class MainActivity : ComponentActivity() {
                         loadWallpaper(true)
                     }
                     2 -> startActivity(Intent(Settings.ACTION_SETTINGS))
+                    3, 4, 5 -> {
+                        val v = when (which) { 3 -> 0.5f; 4 -> 1f; else -> 2f }
+                        glass.strengthScale = v
+                        prefs.edit().putFloat("glass_scale", v).apply()
+                    }
                 }
             }
             .show()
