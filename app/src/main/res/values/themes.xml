@@ -4,6 +4,7 @@
         <!-- fundo transparente + papel de parede do sistema por tras: sem "piscada" preta ao voltar pra home -->
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowDisablePreview">true</item>
         <item name="android:windowAnimationStyle">@style/Glass.NoAnim</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

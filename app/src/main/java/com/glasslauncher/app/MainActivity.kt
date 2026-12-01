@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var imeBottom = 0
     private var lastKey = ""
     private var wallpaperLoaded = false
+    private var needsPerm = false
 
     private val dockRect = RectF()
     private val expandedRect = RectF()
@@ -100,10 +101,7 @@ class MainActivity : ComponentActivity() {
 
     private val wallpaperReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (!hasCustomWallpaper()) {
-                wallpaperLoaded = false
-                loadSystemWallpaper()
-            }
+            if (!hasCustomWallpaper()) loadWallpaper(true)
         }
     }
 
@@ -137,8 +135,7 @@ class MainActivity : ComponentActivity() {
         buildUi()
         setContentView(root)
 
-        val wp = File(filesDir, "wallpaper.jpg")
-        if (wp.exists()) BitmapFactory.decodeFile(wp.path)?.let { glass.setWallpaper(it) }
+        loadWallpaper(false)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -163,31 +160,63 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!hasCustomWallpaper() && !wallpaperLoaded) loadSystemWallpaper()
+        // depois de dar a permissao em Configuracoes, carrega o papel de parede do celular
+        if (needsPerm && Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
+            needsPerm = false
+            loadWallpaper(true)
+        }
     }
 
     private fun hasCustomWallpaper() = File(filesDir, "wallpaper.jpg").exists()
 
-    /** Usa o papel de parede REAL do celular (precisa do acesso a todos os arquivos no Android 13+). */
+    private fun systemWallpaperId(): Int = try {
+        WallpaperManager.getInstance(this).getWallpaperId(WallpaperManager.FLAG_SYSTEM)
+    } catch (e: Exception) {
+        -1
+    }
+
+    /**
+     * Carrega do cache (rapido) e so le o papel de parede do sistema (lento) quando ele mudou.
+     * Tudo fora da thread principal, sem papel de parede provisorio: nao aparece "outro" fundo.
+     */
     @Suppress("MissingPermission")
-    private fun loadSystemWallpaper() {
+    private fun loadWallpaper(force: Boolean) {
+        wallpaperLoaded = true
         io.execute {
-            var bmp: Bitmap? = null
+            val custom = File(filesDir, "wallpaper.jpg")
+            val cache = File(filesDir, "wp_cache.jpg")
+            if (custom.exists()) {
+                BitmapFactory.decodeFile(custom.path)?.let { b -> runOnUiThread { glass.setWallpaper(b) } }
+                return@execute
+            }
+            val id = systemWallpaperId()
+            val cached = if (cache.exists()) BitmapFactory.decodeFile(cache.path) else null
+            if (cached != null) runOnUiThread { if (!hasCustomWallpaper()) glass.setWallpaper(cached) }
+            val fresh = !force && cached != null && id != -1 && prefs.getInt("wp_id", -2) == id
+            if (fresh) return@execute
+
+            var loaded: Bitmap? = null
             var denied = false
             try {
                 val d = WallpaperManager.getInstance(this).drawable
-                if (d != null) bmp = drawableToBitmap(d)
+                if (d != null) loaded = drawableToBitmap(d)
             } catch (e: SecurityException) {
                 denied = true
             } catch (e: Exception) {
             }
-            runOnUiThread {
-                if (hasCustomWallpaper()) return@runOnUiThread
-                if (bmp != null) {
-                    glass.setWallpaper(bmp)
-                    wallpaperLoaded = true
-                } else if (denied) {
-                    askAllFilesAccess()
+            val bmp = loaded
+            if (bmp != null) {
+                try {
+                    cache.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                } catch (e: Exception) {
+                }
+                prefs.edit().putInt("wp_id", id).apply()
+                runOnUiThread { if (!hasCustomWallpaper()) glass.setWallpaper(bmp) }
+            } else if (cached == null) {
+                needsPerm = denied
+                runOnUiThread {
+                    if (denied) askAllFilesAccess()
+                    glass.showDefaultWallpaper()
                 }
             }
         }
@@ -358,20 +387,23 @@ class MainActivity : ComponentActivity() {
         if (key == lastKey) return
         lastKey = key
 
-        // os dois vidros ocupam quase a largura da tela: o grande em cima, o dock embaixo
-        dockRadius = dp(30f)
-        val dockBottom = h - insetBottom - dp(10f)
-        dockRect.set(dp(10f), dockBottom - dp(72f), w - dp(10f), dockBottom)
-        expandedRect.set(dp(10f), insetTop + dp(14f), w - dp(10f), dockRect.top - dp(12f))
+        // proporcoes tiradas da captura de referencia
+        val side = w * 0.065f
+        dockRadius = dp(32f)
+        val dockH = h * 0.115f
+        val dockBottom = minOf(h * 0.963f, h - insetBottom - dp(8f))
+        dockRect.set(side, dockBottom - dockH, w - side, dockBottom)
+        val gap = h * 0.077f
+        expandedRect.set(side, max(h * 0.103f, insetTop + dp(8f)), w - side, dockRect.top - gap)
         travel = w * 0.7f
 
         (dockBar.layoutParams as FrameLayout.LayoutParams).apply {
-            height = dpi(72f)
-            setMargins(dpi(10f), 0, dpi(10f), insetBottom + dpi(10f))
+            height = dockRect.height().toInt()
+            setMargins(side.toInt(), 0, side.toInt(), (h - dockRect.bottom).toInt())
         }
         (drawerBox.layoutParams as FrameLayout.LayoutParams).apply {
             setMargins(
-                dpi(10f), insetTop + dpi(14f), dpi(10f),
+                side.toInt(), expandedRect.top.toInt(), side.toInt(),
                 max((h - expandedRect.bottom).toInt(), imeBottom + dpi(12f))
             )
         }
@@ -664,11 +696,12 @@ class MainActivity : ComponentActivity() {
             val iv = ImageView(this).apply {
                 setImageDrawable(app.newIcon())
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                setPadding(dpi(10f), dpi(10f), dpi(10f), dpi(10f))
                 setOnClickListener { launch(app) }
                 setOnLongClickListener { appMenu(app); true }
             }
-            dockBar.addView(iv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            val slot = FrameLayout(this)
+            slot.addView(iv, FrameLayout.LayoutParams(dpi(56f), dpi(56f), Gravity.CENTER))
+            dockBar.addView(slot, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
     }
 
@@ -684,8 +717,7 @@ class MainActivity : ComponentActivity() {
                     1 -> {
                         File(filesDir, "wallpaper.jpg").delete()
                         prefs.edit().putBoolean("asked_files", false).apply()
-                        wallpaperLoaded = false
-                        loadSystemWallpaper()
+                        loadWallpaper(true)
                     }
                     2 -> startActivity(Intent(Settings.ACTION_SETTINGS))
                 }

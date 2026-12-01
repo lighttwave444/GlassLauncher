@@ -30,8 +30,8 @@ import kotlin.math.min
 class GlassView(context: Context) : View(context) {
 
     // ---- AJUSTES DO VIDRO (mexa aqui para mudar o visual) ----
-    private val bevel = context.dp(9f)       // largura da faixa de refracao nas bordas (so a beirada)
-    private val strength = context.dp(8f)    // quanto a borda "entorta" o fundo (pouco: miolo sem distorcao)
+    private val bevel = context.dp(7f)       // largura da faixa de refracao nas bordas (so a beirada)
+    private val strength = context.dp(5f)    // quanto a borda "entorta" o fundo (pouco: miolo sem distorcao)
     private val rimW = context.dp(2.4f)      // espessura do contorno do vidro
     private val goo = context.dp(7f)         // fusao entre as formas (pequena: os dois vidros ficam separados)
     // -----------------------------------------------------------
@@ -54,8 +54,17 @@ class GlassView(context: Context) : View(context) {
     }
     private val fbPath = Path()
 
+    private var defaultPending = false
+
     fun setWallpaper(bmp: Bitmap?) {
         source = bmp
+        if (bmp != null) defaultPending = false
+        rebuild()
+    }
+
+    /** So usado se nao der para ler o papel de parede do celular. */
+    fun showDefaultWallpaper() {
+        defaultPending = true
         rebuild()
     }
 
@@ -74,7 +83,14 @@ class GlassView(context: Context) : View(context) {
 
     private fun rebuild() {
         if (width <= 0 || height <= 0) return
-        val src = source ?: defaultWallpaper(width, height)
+        val src = source ?: (if (defaultPending) defaultWallpaper(width, height) else null)
+        if (src == null) {
+            // sem imagem ainda: nao desenha nada (o papel de parede do sistema aparece por tras)
+            sharp = null
+            agsl = null
+            invalidate()
+            return
+        }
         val s = centerCrop(src, width, height)
         sharp = s
         agsl = null
@@ -90,8 +106,7 @@ class GlassView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val s = sharp ?: return
-        canvas.drawBitmap(s, 0f, 0f, bgPaint)
+        sharp?.let { canvas.drawBitmap(it, 0f, 0f, bgPaint) }
 
         val bounds = RectF(shapeA)
         bounds.union(shapeB)
@@ -247,9 +262,9 @@ half4 main(float2 p) {
 
     // refracao forte na borda, com leve dispersao de cor
     float2 off = n * lens * strength;
-    float r = sharp.eval(p + off * 0.90).r;
+    float r = sharp.eval(p + off * 0.96).r;
     float gr = sharp.eval(p + off).g;
-    float bl = sharp.eval(p + off * 1.10).b;
+    float bl = sharp.eval(p + off * 1.04).b;
     float3 col = float3(r, gr, bl) + float3(0.025);
 
     // linha escura fina logo dentro da borda + contorno branco brilhante
