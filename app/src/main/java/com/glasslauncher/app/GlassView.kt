@@ -30,8 +30,9 @@ import kotlin.math.min
 class GlassView(context: Context) : View(context) {
 
     // ---- AJUSTES DO VIDRO (mexa aqui para mudar o visual) ----
-    private val bevel = context.dp(20f)      // largura da faixa de refracao nas bordas
-    private val strength = context.dp(22f)   // quanto a borda "entorta" o fundo
+    private val bevel = context.dp(9f)       // largura da faixa de refracao nas bordas (so a beirada)
+    private val strength = context.dp(8f)    // quanto a borda "entorta" o fundo (pouco: miolo sem distorcao)
+    private val rimW = context.dp(2.4f)      // espessura do contorno do vidro
     private val goo = context.dp(7f)         // fusao entre as formas (pequena: os dois vidros ficam separados)
     // -----------------------------------------------------------
 
@@ -100,7 +101,7 @@ class GlassView(context: Context) : View(context) {
 
         val ag = agsl
         if (Build.VERSION.SDK_INT >= 33 && ag != null) {
-            ag.draw(canvas, shapeA, radA, shapeB, radB, bounds, goo, bevel, strength)
+            ag.draw(canvas, shapeA, radA, shapeB, radB, bounds, goo, bevel, strength, rimW)
         } else {
             drawFallback(canvas)
         }
@@ -184,7 +185,7 @@ class GlassView(context: Context) : View(context) {
 
         fun draw(
             c: Canvas, a: RectF, ra: Float, b: RectF, rb: Float, bounds: RectF,
-            goo: Float, bevel: Float, strength: Float
+            goo: Float, bevel: Float, strength: Float, rimW: Float
         ) {
             shader.setFloatUniform("rectA", a.centerX(), a.centerY(), a.width() / 2f, a.height() / 2f)
             shader.setFloatUniform("rectB", b.centerX(), b.centerY(), b.width() / 2f, b.height() / 2f)
@@ -192,6 +193,7 @@ class GlassView(context: Context) : View(context) {
             shader.setFloatUniform("goo", max(goo, 1f))
             shader.setFloatUniform("bevel", max(bevel, 1f))
             shader.setFloatUniform("strength", strength)
+            shader.setFloatUniform("rimW", max(rimW, 1f))
             c.drawRect(bounds, paint)
         }
 
@@ -204,6 +206,7 @@ uniform float2 radii;
 uniform float goo;
 uniform float bevel;
 uniform float strength;
+uniform float rimW;
 
 float sdBox(float2 p, float2 c, float2 h, float r) {
     float2 q = abs(p - c) - h + float2(r);
@@ -250,15 +253,15 @@ half4 main(float2 p) {
     float3 col = float3(r, gr, bl) + float3(0.025);
 
     // linha escura fina logo dentro da borda + contorno branco brilhante
-    float dk = smoothstep(0.0, 1.5, depth) * (1.0 - smoothstep(1.5, 4.5, depth));
-    col *= 1.0 - 0.28 * dk;
+    float dk = smoothstep(0.0, rimW * 0.6, depth) * (1.0 - smoothstep(rimW * 0.6, rimW * 2.4, depth));
+    col *= 1.0 - 0.34 * dk;
 
     float2 L = normalize(float2(-0.55, -0.83));
     float facing = dot(n, L);
     float hi = pow(max(facing, 0.0), 2.0);
     float lo = pow(max(-facing, 0.0), 2.0);
-    float rim = 1.0 - clamp(depth / 1.8, 0.0, 1.0);
-    col += float3(1.0) * (rim * (0.40 + 0.60 * hi + 0.30 * lo) + lens * (0.07 * hi + 0.04 * lo));
+    float rim = 1.0 - clamp(depth / rimW, 0.0, 1.0);
+    col += float3(1.0) * (rim * (0.45 + 0.55 * hi + 0.30 * lo) + lens * (0.10 * hi + 0.05 * lo));
 
     col = clamp(col, float3(0.0), float3(1.0));
     return half4(half3(col * cover), half(cover));
