@@ -390,7 +390,9 @@ half4 main(float2 p) {
     float u = clamp(dep / W, 0.0, 1.0);
     float g = 1.0 - m * pow(1.0 - u, lensK);
     float2 sp = c + (p - c) * g;
-    float3 col = sharp.eval(sp).rgb + float3(0.04);
+    float3 col = sharp.eval(sp).rgb;
+    // medido no Dockwalls: sem veu branco; o vermelho dentro do vidro fica um pouco MAIS forte que fora (contraste ~1,05)
+    col = (col - 0.5) * 1.05 + 0.5;
 
     // linha escura (parte de dentro) e linha clara forte na direita/embaixo
     col *= 1.0 - darkA;
