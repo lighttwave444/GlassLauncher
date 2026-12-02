@@ -388,14 +388,14 @@ class MainActivity : ComponentActivity() {
         if (key == lastKey) return
         lastKey = key
 
-        // proporcoes tiradas da captura de referencia
-        val side = w * 0.065f
-        dockRadius = dp(40f)
-        val dockH = h * 0.115f
-        val dockBottom = minOf(h * 0.963f, h - insetBottom - dp(8f))
+        // geometria medida no Dockwalls (como fracao da tela): margem 5,2%; vidro grande 9,3%..77,6% da altura;
+        // dock 85,2%..97% da altura; cantos com raio de 10,1% da largura
+        val side = w * 0.052f
+        dockRadius = w * 0.101f
+        val dockH = h * 0.1183f
+        val dockBottom = minOf(h * 0.9703f, h - insetBottom - dp(6f))
         dockRect.set(side, dockBottom - dockH, w - side, dockBottom)
-        val gap = h * 0.077f
-        expandedRect.set(side, max(h * 0.103f, insetTop + dp(8f)), w - side, dockRect.top - gap)
+        expandedRect.set(side, max(h * 0.0926f, insetTop + dp(8f)), w - side, minOf(h * 0.776f, dockRect.top - dp(24f)))
         travel = w * 0.7f
 
         (dockBar.layoutParams as FrameLayout.LayoutParams).apply {
@@ -436,7 +436,7 @@ class MainActivity : ComponentActivity() {
         val hw = lerp(r0, expandedRect.width() / 2f, easeW)
         val hh = lerp(r0, expandedRect.height() / 2f, easeH)
         val b = RectF(cx - hw, cy - hh, cx + hw, cy + hh)
-        val rb = lerp(r0, dp(42f), easeW)
+        val rb = lerp(r0, w * 0.101f, easeW)
         if (progress < 0.005f) {
             // sem vidro grande: forma vazia para o shader nao desenhar a area toda
             b.set(dockRect.centerX(), dockRect.centerY(), dockRect.centerX(), dockRect.centerY())

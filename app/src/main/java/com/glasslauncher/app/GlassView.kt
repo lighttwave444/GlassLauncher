@@ -33,10 +33,15 @@ class GlassView(context: Context) : View(context) {
     // ---- LENTE (medida no Dockwalls com uma grade de teste; erro medio < 1 px) ----
     // o fundo e puxado do CENTRO do vidro para a borda: S = c + (p - c) * g
     // g = 1 - M * (1 - depth/W)^K   (depth = distancia ate a borda, ate W)
-    private val lensM = 0.29f            // forca da lente (x nivel escolhido no menu)
-    private val lensWFrac = 0.38f        // largura da faixa da lente, como fracao da largura da tela
-    private val lensK = 3.5f             // curva: quanto maior, mais concentrado na borda
-    private val rimW = context.dp(1.5f)  // espessura do contorno
+    // (A = dock, B = vidro grande; larguras como fracao da largura da tela)
+    private val lensMA = 0.33f
+    private val lensWA = 0.33f
+    private val lensMB = 0.29f
+    private val lensWB = 0.40f
+    private val lensK = 3.5f
+    // contorno medido no Dockwalls: linha escura (centrada na borda) + linha clara; fracao da largura da tela
+    private val lineWFrac = 0.0033f
+    private val whiteWFrac = 0.0018f
     private val goo = context.dp(7f)     // fusao entre as formas (pequena: os dois vidros ficam separados)
     // -----------------------------------------------------------------------------
 
@@ -174,7 +179,11 @@ class GlassView(context: Context) : View(context) {
         val ag = agsl
         if (Build.VERSION.SDK_INT >= 33 && ag != null) {
             try {
-                ag.draw(canvas, shapeA, radA, shapeB, radB, bounds, goo, lensM * strengthScale, width * lensWFrac, lensK, rimW, context.dp(9f))
+                ag.draw(
+                    canvas, shapeA, radA, shapeB, radB, bounds, goo,
+                    lensMA * strengthScale, lensMB * strengthScale, width * lensWA, width * lensWB, lensK,
+                    width * lineWFrac, width * whiteWFrac, width * 0.022f
+                )
             } catch (t: Throwable) {
                 agsl = null
                 post {
@@ -277,8 +286,9 @@ class GlassView(context: Context) : View(context) {
         }
 
         fun draw(
-            c: Canvas, a: RectF, ra: Float, b: RectF, rb: Float, bounds: RectF,
-            goo: Float, lensM: Float, lensW: Float, lensK: Float, rimW: Float, shadowSpread: Float
+            c: Canvas, a: RectF, ra: Float, b: RectF, rb: Float, bounds: RectF, goo: Float,
+            mA: Float, mB: Float, wA: Float, wB: Float, k: Float,
+            lineW: Float, whiteW: Float, shadowSpread: Float
         ) {
             shader.setFloatUniform("rectA", a.centerX(), a.centerY(), a.width() / 2f, a.height() / 2f)
             shader.setFloatUniform("rectB", b.centerX(), b.centerY(), b.width() / 2f, b.height() / 2f)
@@ -287,10 +297,11 @@ class GlassView(context: Context) : View(context) {
             shader.setFloatUniform("centerA", a.centerX(), a.centerY() - 0.93f * a.height())
             shader.setFloatUniform("centerB", b.centerX(), b.centerY())
             shader.setFloatUniform("goo", max(goo, 1f))
-            shader.setFloatUniform("lensM", lensM)
-            shader.setFloatUniform("lensW", max(lensW, 1f))
-            shader.setFloatUniform("lensK", lensK)
-            shader.setFloatUniform("rimW", max(rimW, 1f))
+            shader.setFloatUniform("lensM", mA, mB)
+            shader.setFloatUniform("lensW", max(wA, 1f), max(wB, 1f))
+            shader.setFloatUniform("lensK", k)
+            shader.setFloatUniform("lineW", max(lineW, 1f))
+            shader.setFloatUniform("whiteW", max(whiteW, 0.8f))
             shader.setFloatUniform("shadowSpread", max(shadowSpread, 1f))
             c.drawRect(bounds, paint)
         }
@@ -304,10 +315,11 @@ uniform float2 radii;
 uniform float2 centerA;
 uniform float2 centerB;
 uniform float goo;
-uniform float lensM;
-uniform float lensW;
+uniform float2 lensM;
+uniform float2 lensW;
 uniform float lensK;
-uniform float rimW;
+uniform float lineW;
+uniform float whiteW;
 uniform float shadowSpread;
 
 float sdBox(float2 p, float2 c, float2 h, float r) {
@@ -328,12 +340,42 @@ half4 main(float2 p) {
     float hh = max(goo - abs(a - b), 0.0) / goo;
     float d = min(a, b) - hh * hh * goo * 0.25;
 
-    // sombra bem leve, um pouco mais forte embaixo (medida no Dockwalls)
-    if (d > 0.5) {
-        float ds = sdScene(p - float2(0.0, shadowSpread * 0.25));
+    float band = lineW * 1.6;
+
+    // longe do vidro: so a sombra leve
+    if (d > band) {
+        float ds = sdScene(p - float2(0.0, shadowSpread * 0.2));
         float s = 1.0 - clamp(ds / shadowSpread, 0.0, 1.0);
-        return half4(0.0, 0.0, 0.0, half(0.085 * s * s));
+        return half4(0.0, 0.0, 0.0, half(0.05 * s * s));
     }
+
+    // normal da borda (so perto da borda); luz vinda do alto-esquerda
+    float2 n = float2(0.0, -1.0);
+    float hi = 0.0;
+    float lo = 0.0;
+    if (d > -band) {
+        float e = 1.5;
+        float2 gr = float2(sdScene(p + float2(e, 0.0)) - d, sdScene(p + float2(0.0, e)) - d);
+        n = gr / max(length(gr), 0.0001);
+        float2 L = normalize(float2(-0.7, -0.7));
+        float f = dot(n, L);
+        hi = pow(max(f, 0.0), 1.5);
+        lo = max(-f, 0.0);
+    }
+
+    // linha escura centrada na borda (forte em cima/esquerda), medida no Dockwalls
+    float stroke = 1.0 - smoothstep(lineW * 0.35, lineW, abs(d));
+    float darkA = stroke * (0.12 + 0.80 * hi);
+
+    // fora do vidro (so o pedaco da linha escura + sombra)
+    if (d > 0.5) {
+        float ds = sdScene(p - float2(0.0, shadowSpread * 0.2));
+        float s = 1.0 - clamp(ds / shadowSpread, 0.0, 1.0);
+        float sh = 0.05 * s * s;
+        float al = 1.0 - (1.0 - sh) * (1.0 - darkA);
+        return half4(0.0, 0.0, 0.0, half(al));
+    }
+
     float cover = clamp(0.5 - d, 0.0, 1.0);
     float depth = max(-d, 0.0);
 
@@ -343,24 +385,17 @@ half4 main(float2 p) {
     bool inA = depthA >= depthB;
     float dep = inA ? depthA : depthB;
     float2 c = inA ? centerA : centerB;
-    float u = clamp(dep / lensW, 0.0, 1.0);
-    float g = 1.0 - lensM * pow(1.0 - u, lensK);
+    float m = inA ? lensM.x : lensM.y;
+    float W = inA ? lensW.x : lensW.y;
+    float u = clamp(dep / W, 0.0, 1.0);
+    float g = 1.0 - m * pow(1.0 - u, lensK);
     float2 sp = c + (p - c) * g;
     float3 col = sharp.eval(sp).rgb + float3(0.04);
 
-    // contorno fino: linha clara + linha escura mais forte no lado de cima
-    float e = 1.5;
-    float2 gr = float2(sdScene(p + float2(e, 0.0)) - d, sdScene(p + float2(0.0, e)) - d);
-    float2 n = gr / max(length(gr), 0.0001);
-    float2 L = normalize(float2(-0.35, -0.94));
-    float facing = dot(n, L);
-    float hi = pow(max(facing, 0.0), 2.0);
-    float lo = pow(max(-facing, 0.0), 2.0);
-
-    float dk = smoothstep(0.0, rimW * 0.5, depth) * (1.0 - smoothstep(rimW * 0.5, rimW * 1.8, depth));
-    col *= 1.0 - dk * (0.10 + 0.30 * hi);
-    float rim = 1.0 - clamp(depth / rimW, 0.0, 1.0);
-    col += float3(1.0) * rim * (0.30 + 0.45 * lo + 0.25 * hi);
+    // linha escura (parte de dentro) e linha clara forte na direita/embaixo
+    col *= 1.0 - darkA;
+    float white = (1.0 - smoothstep(0.0, whiteW, abs(depth - whiteW * 0.6))) * (0.15 + 0.95 * lo);
+    col += float3(1.0) * white;
 
     col = clamp(col, float3(0.0), float3(1.0));
     return half4(half3(col * cover), half(cover));
